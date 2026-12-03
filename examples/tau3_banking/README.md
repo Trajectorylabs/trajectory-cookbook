@@ -60,10 +60,10 @@ to upload the spec and print its ID without building images.
 uv run examples/tau3_banking/ingest.py --project-id YOUR_PROJECT_ID --upload-only
 ```
 
-Pass the printed `bench_id` to `client.specs.images.build(spec_id)` when you're ready
-to start the build. Poll `client.specs.images.list(spec_id)` until the images finish
+Use the printed `bench_id` to start the build with `client.specs.images.build(bench_id)`.
+Poll `client.specs.images.list(bench_id)` until the images finish
 building, iterating through the results to read every page. Check
-`client.specs.retrieve_readiness(spec_id)` before launching a run.
+`client.specs.retrieve_readiness(bench_id)` before launching a run.
 
 Follow the [spec diagnostic guidance](https://docs.trajectory.ai/guides/spec#upload-and-diagnose-the-full-spec)
 to execute a subset before training,

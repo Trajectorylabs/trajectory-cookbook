@@ -13,6 +13,7 @@ EXAMPLE = Path(__file__).resolve().parents[1]
 def ingest(monkeypatch):
     monkeypatch.syspath_prepend(str(EXAMPLE))
     spec = importlib.util.spec_from_file_location("tau3_ingest", EXAMPLE / "ingest.py")
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
