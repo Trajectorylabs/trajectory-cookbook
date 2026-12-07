@@ -10,3 +10,5 @@ dependencies = [
 
 [tool.uv]
 package = false
+# tau2-bench caps litellm below 1.82.7; 1.84.0 fixes critical advisories.
+override-dependencies = ["litellm>=1.84.0"]
