@@ -2,7 +2,9 @@ import json
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import httpx
 import pytest
+from anthropic import Anthropic
 from lab_core.evaluation.judge import Judge
 from lab_core.evaluation.scoring import _match_deliverables
 
@@ -68,6 +70,42 @@ def test_base_url_keeps_claude_judges_on_anthropic(monkeypatch):
     monkeypatch.setenv("OPENAI_BASE_URL", "https://openrouter.ai/api/v1")
 
     assert Judge(model="claude-sonnet-4-6").provider == "anthropic"
+
+
+def test_claude_judge_sends_temperature_and_verdict_schema(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def respond(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        assert body["temperature"] == 0.0
+        assert body["output_config"]["format"]["schema"]["required"] == [
+            "reasoning",
+            "verdict",
+        ]
+        return httpx.Response(
+            200,
+            json={
+                "id": "msg_test",
+                "type": "message",
+                "role": "assistant",
+                "model": body["model"],
+                "content": [
+                    {"type": "text", "text": '{"reasoning":"ok","verdict":"pass"}'}
+                ],
+                "stop_reason": "end_turn",
+                "usage": {"input_tokens": 10, "output_tokens": 5},
+            },
+        )
+
+    with Anthropic(
+        api_key="test-key",
+        http_client=httpx.Client(transport=httpx.MockTransport(respond)),
+    ) as client:
+        monkeypatch.setattr(
+            "lab_core.evaluation.judge.anthropic.Anthropic", lambda **_: client
+        )
+        judge = Judge(model="claude-sonnet-4-6")
+        assert judge.evaluate("Grade {answer}", {"answer": "this"})["verdict"] == "pass"
 
 
 def test_without_base_url_unknown_prefixes_are_rejected(monkeypatch):
