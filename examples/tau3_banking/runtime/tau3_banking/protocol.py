@@ -14,6 +14,13 @@ DOMAIN = "banking_knowledge"
 RETRIEVAL_CONFIG = "bm25_grep"
 USER_AND_JUDGE_MODEL = "gpt-5.4-mini-2026-03-17"
 USER_AND_JUDGE_REASONING_EFFORT = "medium"
+_USER_AND_JUDGE_REASONING_MODELS = frozenset(
+    {
+        USER_AND_JUDGE_MODEL,
+        "openrouter/openai/gpt-5.4-mini",
+        "openrouter/openai/gpt-5.4-mini-2026-03-17",
+    }
+)
 MAX_STEPS = 200
 MAX_ERRORS = 10
 MAX_RETRIES = 30
@@ -78,14 +85,21 @@ def load_task(task_id: str) -> object:
     return get_tasks(DOMAIN, task_ids=[task_id])[0]
 
 
+def resolve_user_and_judge_reasoning_effort(model: str) -> str | None:
+    if model in _USER_AND_JUDGE_REASONING_MODELS:
+        return USER_AND_JUDGE_REASONING_EFFORT
+    return None
+
+
 def configure_nl_assertion_judge(model: str = USER_AND_JUDGE_MODEL) -> None:
     """Use the selected model for source natural-language assertions."""
     import tau2.config as config  # noqa: PLC0415
     import tau2.evaluator.evaluator_nl_assertions as evaluator  # noqa: PLC0415
 
-    judge_args = {"num_retries": MAX_RETRIES}
-    if model == USER_AND_JUDGE_MODEL:
-        judge_args["reasoning_effort"] = USER_AND_JUDGE_REASONING_EFFORT
+    judge_args: dict[str, int | str] = {"num_retries": MAX_RETRIES}
+    reasoning_effort = resolve_user_and_judge_reasoning_effort(model)
+    if reasoning_effort is not None:
+        judge_args["reasoning_effort"] = reasoning_effort
     config.DEFAULT_LLM_NL_ASSERTIONS = model
     config.DEFAULT_LLM_NL_ASSERTIONS_ARGS = judge_args
     evaluator.DEFAULT_LLM_NL_ASSERTIONS = model

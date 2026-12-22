@@ -49,9 +49,10 @@ uv run examples/tau3_banking/ingest.py --project-id YOUR_PROJECT_ID
 
 You can also use `--project-name YOUR_PROJECT_NAME`.
 
-To use an OpenRouter customer and judge model, register `OPENROUTER_API_KEY` instead and pass
-`--user-judge-model openrouter/MODEL` when ingesting. The native GPT-5.4 Mini medium setting
-remains the default.
+To use OpenRouter, register `OPENROUTER_API_KEY` and pass `--user-judge-model openrouter/MODEL`
+when ingesting. The simulated user and NL-assertion judge use `medium` reasoning effort with
+`openrouter/openai/gpt-5.4-mini` or `openrouter/openai/gpt-5.4-mini-2026-03-17`. Other custom
+models omit `reasoning_effort` and use the provider default.
 
 By default, ingestion starts the runtime image build and waits for it. Add `--upload-only`
 to upload the spec and print its ID without building images.

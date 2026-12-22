@@ -18,7 +18,7 @@ from runtime.tau3_banking.protocol import (
     TASK_IDS,
     TASKS_SHA256,
     USER_AND_JUDGE_MODEL,
-    USER_AND_JUDGE_REASONING_EFFORT,
+    resolve_user_and_judge_reasoning_effort,
 )
 from trajectory import BenchmarkSpec, Client, SecretRef, TaskSpec
 from trajectory.lib import DockerfileBuild, push, wait_for_benchmark_images
@@ -29,6 +29,7 @@ ROOT = Path(__file__).parent
 def build_spec(
     name: str, user_judge_model: str = USER_AND_JUDGE_MODEL
 ) -> BenchmarkSpec:
+    reasoning_effort = resolve_user_and_judge_reasoning_effort(user_judge_model)
     api_secret = (
         "OPENROUTER_API_KEY"
         if user_judge_model.startswith("openrouter/")
@@ -62,11 +63,7 @@ def build_spec(
                     "tasks_sha256": TASKS_SHA256,
                     "retrieval": RETRIEVAL_CONFIG,
                     "user_and_judge_model": user_judge_model,
-                    "user_and_judge_reasoning_effort": (
-                        USER_AND_JUDGE_REASONING_EFFORT
-                        if user_judge_model == USER_AND_JUDGE_MODEL
-                        else None
-                    ),
+                    "user_and_judge_reasoning_effort": reasoning_effort,
                     "max_steps": MAX_STEPS,
                     "max_errors": MAX_ERRORS,
                     "empty_user_response_max_attempts": EMPTY_USER_RESPONSE_MAX_ATTEMPTS,
