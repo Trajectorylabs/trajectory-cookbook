@@ -5,7 +5,7 @@ import asyncio
 import json
 import math
 import os
-import re
+import sys
 import time
 from pathlib import Path
 
@@ -18,12 +18,12 @@ from harbor.models.trial.config import (
     TaskConfig,
     TrialConfig,
 )
-from harbor.models.trial.result import TrialResult
 from harbor.trial.trial import Trial
 from trajectory import APITimeoutError, BadRequestError, Client
 
 ROOT = Path("/opt/terminal_bench_4")
 TRIALS = Path("/tmp/terminal_bench_4_trials")
+HARBOR_STAGES = ("verifier", "agent_execution", "agent_setup", "environment_setup")
 BASH_TOOL = {
     "type": "function",
     "function": {
@@ -152,7 +152,7 @@ class TrajectoryAgent(BaseAgent):
         self.timeout = timeout
 
 
-async def run_trial(task_path: Path, timeout_override: float | None) -> TrialResult:
+async def run_trial(task_path: Path, timeout_override: float | None):
     task = Task(task_dir=task_path)
     timeout = min(
         timeout_override or task.config.agent.timeout_sec, task.config.agent.timeout_sec
@@ -169,32 +169,6 @@ async def run_trial(task_path: Path, timeout_override: float | None) -> TrialRes
     )
     trial = await Trial.create(config)
     return await trial.run()
-
-
-def format_harbor_trial_failure(result: TrialResult) -> str:
-    exception = result.exception_info
-    assert exception is not None
-    stages = (
-        ("verifier", result.verifier),
-        ("agent_execution", result.agent_execution),
-        ("agent_setup", result.agent_setup),
-        ("environment_setup", result.environment_setup),
-    )
-    stage = next((name for name, timing in stages if timing is not None), None)
-    prefix = f"Harbor trial failed during {stage}" if stage else "Harbor trial failed"
-    summary = f"{prefix}: {exception.exception_type}"
-
-    # Trajectory suppresses stored errors that contain traceback markers.
-    detail = re.split(
-        r'Traceback\s+\(most\s+recent\s+call\s+last\):|\n(?:  File |File ")'
-        r"|(?<!\S)\S*(?:/app/\.venv/|/site-packages/)",
-        exception.exception_message,
-        maxsplit=1,
-    )[0]
-    detail = " ".join(detail.split())
-    if len(detail) > 500:
-        detail = detail[:497].rstrip() + "..."
-    return f"{summary}: {detail}" if detail else summary
 
 
 def main() -> None:
@@ -217,7 +191,29 @@ def main() -> None:
                 result.exception_info
                 and result.exception_info.exception_type != "AgentTimeoutError"
             ):
-                raise RuntimeError(format_harbor_trial_failure(result))
+                exc = result.exception_info
+                stage = next((s for s in HARBOR_STAGES if getattr(result, s)), None)
+                where = f" during {stage}" if stage else ""
+                summary = f"Harbor trial failed{where}: {exc.exception_type}"
+                if exc.exception_traceback.startswith(
+                    "Traceback (most recent call last):"
+                ):
+                    print(
+                        f"{exc.exception_traceback.rstrip()}\n\n"
+                        "The above exception was the direct cause of the following exception:\n",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                elif first_line := next(
+                    (
+                        line.strip()
+                        for line in exc.exception_message.splitlines()
+                        if line.strip()
+                    ),
+                    "",
+                ):
+                    summary = f"{summary}: {first_line}"
+                raise RuntimeError(summary)
             if result.verifier_result is None:
                 raise RuntimeError("Harbor verifier did not return a grade")
             reward = float(result.verifier_result.rewards["reward"])

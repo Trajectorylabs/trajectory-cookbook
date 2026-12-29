@@ -17,6 +17,13 @@ assert spec is not None and spec.loader is not None
 run_task = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(run_task)
 
+SAMPLE_TRACEBACK = (
+    "Traceback (most recent call last):\n"
+    '  File "/app/.venv/lib/python3.12/site-packages/harbor/trial/trial.py", line 200, in run\n'
+    "    await self._prepare()\n"
+    "NetworkConnectionError: Could not connect to Docker\n"
+)
+
 
 @pytest.fixture
 def failed_result(tmp_path: Path) -> TrialResult:
@@ -34,86 +41,9 @@ def failed_result(tmp_path: Path) -> TrialResult:
         exception_info=ExceptionInfo(
             exception_type="NetworkConnectionError",
             exception_message="Could not connect to Docker",
-            exception_traceback="Traceback (most recent call last):\nInternal frames",
+            exception_traceback=SAMPLE_TRACEBACK,
             occurred_at=datetime.now(UTC),
         ),
-    )
-
-
-@pytest.mark.parametrize(
-    ("started_stages", "expected_prefix"),
-    [
-        ((), "Harbor trial failed"),
-        (("environment_setup",), "Harbor trial failed during environment_setup"),
-        (
-            ("environment_setup", "agent_setup"),
-            "Harbor trial failed during agent_setup",
-        ),
-        (
-            ("environment_setup", "agent_setup", "agent_execution"),
-            "Harbor trial failed during agent_execution",
-        ),
-        (
-            ("environment_setup", "agent_setup", "agent_execution", "verifier"),
-            "Harbor trial failed during verifier",
-        ),
-    ],
-)
-def test_failure_reports_last_started_stage(
-    failed_result, started_stages, expected_prefix
-):
-    started_at = datetime.now(UTC)
-    for stage in started_stages:
-        setattr(failed_result, stage, TimingInfo(started_at=started_at))
-
-    assert run_task.format_harbor_trial_failure(failed_result) == (
-        f"{expected_prefix}: NetworkConnectionError: Could not connect to Docker"
-    )
-
-
-@pytest.mark.parametrize(
-    ("message", "expected_suffix"),
-    [
-        ("", ""),
-        (" \n\t ", ""),
-        ("  Docker\tconnection \r\n refused  ", ": Docker connection refused"),
-        ("x" * 501, ": " + "x" * 497 + "..."),
-        (
-            "Connection refused\nTraceback (most recent call last):\nInternal frames",
-            ": Connection refused",
-        ),
-        (
-            "Connection refused\nTraceback (most recent\ncall last):\nInternal frames",
-            ": Connection refused",
-        ),
-        ("Traceback (most recent call last):\nInternal frames", ""),
-        ('Connection refused\n  File "runner.py", line 1', ": Connection refused"),
-        ('Connection refused\nFile "runner.py", line 1', ": Connection refused"),
-        (
-            "Connection refused /usr/lib/site-packages/harbor",
-            ": Connection refused",
-        ),
-        ("Connection refused /app/.venv/bin/python", ": Connection refused"),
-    ],
-)
-def test_failure_normalizes_detail(failed_result, message, expected_suffix):
-    assert failed_result.exception_info is not None
-    failed_result.exception_info.exception_message = message
-
-    summary = run_task.format_harbor_trial_failure(failed_result)
-
-    assert summary == f"Harbor trial failed: NetworkConnectionError{expected_suffix}"
-    assert summary.splitlines() == [summary]
-    assert len(summary) < 1000
-
-
-def test_failure_omits_empty_detail_with_known_stage(failed_result):
-    assert failed_result.exception_info is not None
-    failed_result.exception_info.exception_message = ""
-    failed_result.environment_setup = TimingInfo(started_at=datetime.now(UTC))
-
-    assert run_task.format_harbor_trial_failure(failed_result) == (
-        "Harbor trial failed during environment_setup: NetworkConnectionError"
     )
 
 
@@ -135,7 +65,56 @@ def trajectories(failed_result, tmp_path, monkeypatch):
     return client.trajectories
 
 
-def test_main_completes_failed_trial_as_error(failed_result, trajectories):
+@pytest.mark.parametrize(
+    ("started_stages", "expected_prefix"),
+    [
+        ((), "Harbor trial failed"),
+        (("environment_setup",), "Harbor trial failed during environment_setup"),
+        (
+            ("environment_setup", "agent_setup"),
+            "Harbor trial failed during agent_setup",
+        ),
+        (
+            ("environment_setup", "agent_setup", "agent_execution"),
+            "Harbor trial failed during agent_execution",
+        ),
+        (
+            ("environment_setup", "agent_setup", "agent_execution", "verifier"),
+            "Harbor trial failed during verifier",
+        ),
+    ],
+)
+def test_main_emits_harbor_traceback_and_last_started_stage(
+    failed_result, trajectories, capsys, started_stages, expected_prefix
+):
+    started_at = datetime.now(UTC)
+    for stage in started_stages:
+        setattr(failed_result, stage, TimingInfo(started_at=started_at))
+
+    with pytest.raises(RuntimeError) as error:
+        run_task.main()
+
+    assert str(error.value) == f"{expected_prefix}: NetworkConnectionError"
+    stderr = capsys.readouterr().err
+    assert SAMPLE_TRACEBACK in stderr
+    assert (
+        "The above exception was the direct cause of the following exception:" in stderr
+    )
+    trajectories.complete.assert_called_once_with(
+        "test-tid", termination_reason="ERROR"
+    )
+    trajectories.log_reward.assert_not_called()
+
+
+@pytest.mark.parametrize("traceback_text", ["", "NoneType: None\n"])
+def test_main_falls_back_to_first_message_line_without_traceback(
+    failed_result, trajectories, capsys, traceback_text
+):
+    assert failed_result.exception_info is not None
+    failed_result.exception_info.exception_traceback = traceback_text
+    failed_result.exception_info.exception_message = (
+        "\n  Could not connect to Docker  \nmore details"
+    )
     failed_result.environment_setup = TimingInfo(started_at=datetime.now(UTC))
 
     with pytest.raises(RuntimeError) as error:
@@ -145,19 +124,17 @@ def test_main_completes_failed_trial_as_error(failed_result, trajectories):
         "Harbor trial failed during environment_setup: "
         "NetworkConnectionError: Could not connect to Docker"
     )
-    trajectories.complete.assert_called_once_with(
-        "test-tid", termination_reason="ERROR"
-    )
-    trajectories.log_reward.assert_not_called()
+    assert capsys.readouterr().err == ""
 
 
-def test_main_records_grade_after_agent_timeout(failed_result, trajectories):
+def test_main_records_grade_after_agent_timeout(failed_result, trajectories, capsys):
     assert failed_result.exception_info is not None
     failed_result.exception_info.exception_type = "AgentTimeoutError"
     failed_result.verifier_result = VerifierResult(rewards={"reward": 0.0})
 
     run_task.main()
 
+    assert capsys.readouterr().err == ""
     trajectories.log_reward.assert_called_once_with(
         "test-tid", name="reward", value=0.0
     )
