@@ -5,6 +5,7 @@ import asyncio
 import json
 import math
 import os
+import sys
 import time
 from pathlib import Path
 
@@ -22,6 +23,7 @@ from trajectory import APITimeoutError, BadRequestError, Client
 
 ROOT = Path("/opt/terminal_bench_4")
 TRIALS = Path("/tmp/terminal_bench_4_trials")
+HARBOR_STAGES = ("verifier", "agent_execution", "agent_setup", "environment_setup")
 BASH_TOOL = {
     "type": "function",
     "function": {
@@ -189,9 +191,29 @@ def main() -> None:
                 result.exception_info
                 and result.exception_info.exception_type != "AgentTimeoutError"
             ):
-                raise RuntimeError(
-                    f"Harbor trial failed: {result.exception_info.exception_type}"
-                )
+                exc = result.exception_info
+                stage = next((s for s in HARBOR_STAGES if getattr(result, s)), None)
+                where = f" during {stage}" if stage else ""
+                summary = f"Harbor trial failed{where}: {exc.exception_type}"
+                if exc.exception_traceback.startswith(
+                    "Traceback (most recent call last):"
+                ):
+                    print(
+                        f"{exc.exception_traceback.rstrip()}\n\n"
+                        "The above exception was the direct cause of the following exception:\n",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                elif first_line := next(
+                    (
+                        line.strip()
+                        for line in exc.exception_message.splitlines()
+                        if line.strip()
+                    ),
+                    "",
+                ):
+                    summary = f"{summary}: {first_line}"
+                raise RuntimeError(summary)
             if result.verifier_result is None:
                 raise RuntimeError("Harbor verifier did not return a grade")
             reward = float(result.verifier_result.rewards["reward"])
