@@ -15,9 +15,9 @@ from tau3_banking.protocol import (
     SOURCE_COMMIT,
     TASKS_SHA256,
     USER_AND_JUDGE_MODEL,
-    USER_AND_JUDGE_REASONING_EFFORT,
     configure_nl_assertion_judge,
     load_task,
+    resolve_user_and_judge_reasoning_effort,
     verify_source,
 )
 from tau3_banking.user_simulator import USER_SIMULATOR, register_user_simulator
@@ -48,11 +48,7 @@ def run_task(client: Client, task_id: str) -> str:
     user_and_judge_model = os.getenv(
         "TAU3_BANKING_USER_JUDGE_MODEL", USER_AND_JUDGE_MODEL
     )
-    reasoning_effort = (
-        USER_AND_JUDGE_REASONING_EFFORT
-        if user_and_judge_model == USER_AND_JUDGE_MODEL
-        else None
-    )
+    reasoning_effort = resolve_user_and_judge_reasoning_effort(user_and_judge_model)
     configure_nl_assertion_judge(user_and_judge_model)
     task = load_task(task_id)
     trajectory_id = client.trajectories.create().tid
